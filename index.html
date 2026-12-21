@@ -30,6 +30,7 @@ main{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:
 .st{font-weight:700;font-size:18px;margin-top:2px}
 .tm{color:var(--soft);font-size:14px}
 .live{color:var(--ok)}.late{color:var(--red)}
+#bell{font:inherit;font-weight:700;margin:6px 0 2px;min-height:44px;padding:8px 14px;border-radius:22px;border:0;background:var(--yel);color:#1b1b1b}
 footer{color:var(--soft);font-size:13px;text-align:center;padding:0 16px 24px}
 </style>
 </head>
@@ -37,6 +38,7 @@ footer{color:var(--soft);font-size:13px;text-align:center;padding:0 16px 24px}
 <header>
 <h1>Catch the boat</h1>
 <div id="verdict">A carregar…</div>
+<button id="bell" hidden>🔔 Ativar avisos</button>
 <div id="sub">A minha paragem → Cais do Seixalinho</div>
 </header>
 <nav id="ferries"></nav>
@@ -51,7 +53,18 @@ const SCHED={"4203":[342,402,432,462,492,522,552,612,702,792,882,942,972,1002,10
 const FERRIES=[480,510]; // 08:00, and 08:30 if things go south
 const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 const nowMin=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()+d.getSeconds()/60};
-let target=null,manual=false, live=[], seen={}, lastOk=null, buzzed={};
+let told={};try{const o=JSON.parse(sessionStorage.getItem('ctb-told')||'{}');if(o.d===new Date().toDateString())told=o.t}catch(e){}
+const canNotify=()=>'Notification' in window&&Notification.permission==='granted';
+async function notify(tag,title,body){
+  if(told[tag])return;told[tag]=1;
+  try{sessionStorage.setItem('ctb-told',JSON.stringify({d:new Date().toDateString(),t:told}))}catch(e){}
+  try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}
+  if(!canNotify())return;
+  try{const r=await navigator.serviceWorker?.ready;const o={body,tag,icon:'icon-192.png',badge:'icon-192.png',vibrate:[200,100,200],renotify:true};
+    if(r)r.showNotification(title,o);else new Notification(title,o)}catch(e){}
+}
+function bell(){const b=document.getElementById('bell');if(!('Notification' in window))return;b.hidden=Notification.permission==='granted';b.textContent=Notification.permission==='denied'?'🔕 Avisos bloqueados nas definições do Chrome':'🔔 Ativar avisos'}
+let target=null,manual=false, live=[], seen={}, lastOk=null;
 function pickDefault(){const m=nowMin();return m<=472||m>540?480:510}
 target=pickDefault();
 
@@ -96,7 +109,7 @@ function render(){
     if(L){seen[key]=L.m;const d=L.m-n;
       if(d<=1){st='a chegar!';cls='near';}else{st=`em ${Math.round(d)} min`;}
       st=`<span class="live">● ${st}</span>`;tm+=` · ao vivo ${hm(Math.round(L.m))}`;coming++;livec++;
-      if(d<=2&&!buzzed[key]){buzzed[key]=1;try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}}
+      if(d<=2&&!off)notify('near-'+key,`🚌 ${r.line} a chegar`,`Está a ${Math.max(0,Math.round(d))} min da tua paragem. Barco das ${hm(target)}.`);
     }else if(seen[key]!=null&&n>=seen[key]-1||n>r.s+2){st='já passou';cls='gone';}
     else{st=`${hm(r.s)}`;tm='ainda não está em linha';if(n<r.s+2)coming++;}
     return {g:cls==='gone',k:L?L.m:r.s,h:`<div class="bus ${cls}">${busSVG(r.line)}<div class="st">${st}</div><div class="tm">${tm}</div></div>`};
@@ -111,6 +124,11 @@ function render(){
   else if(coming>0) v=`⚠️ Só ${coming} ${coming>1?'autocarros':'autocarro'}. Despacha-te!`;
   else v='🚨 Já não há autocarro para este barco.';
   document.getElementById('verdict').textContent=v;
+  if(!off&&day!==0&&day!==6&&left>=3&&left<=25){
+    const tg=target+'-';
+    if(coming===0) notify(tg+'none',target===480?'🚨 O das 8h já era':'🚨 Já não há autocarro',target===480?'Nenhum autocarro chega a tempo. Vai o das 8h30.':'Nenhum autocarro chega a tempo para o barco das 8h30.');
+    else if(coming<=2) notify(tg+'few'+coming,`⚠️ Só ${coming===1?'falta 1 autocarro':'faltam 2 autocarros'}`,`Para o barco das ${hm(target)}. Despacha-te!`);
+  }
   document.getElementById('sub').textContent=off?`Barco das ${hm(target)} · a minha paragem`:`Barco das ${hm(target)} · faltam ${Math.max(0,Math.floor(left))} min · a minha paragem`;
   document.getElementById('foot').textContent=(lastOk?`Atualizado ${new Date(lastOk).toLocaleTimeString('pt-PT')}`:'Sem ligação ao feed ainda')+' · dados ao vivo TML/navegante · horário de dias úteis';
 }
@@ -124,6 +142,8 @@ document.getElementById('ferries').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;target=+b.dataset.f;manual=true;render();
 });
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+document.getElementById('bell').addEventListener('click',async()=>{try{await Notification.requestPermission()}catch(e){}bell();if(canNotify())notify('hello'+Date.now(),'🔔 Avisos ligados','Aviso-te quando um autocarro estiver a chegar ou se o barco estiver em risco.')});
+bell();
 poll();setInterval(poll,15000);setInterval(render,5000);
 }
 </script>
