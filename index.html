@@ -96,8 +96,8 @@ function render(){
       if(d<=2&&!buzzed[key]){buzzed[key]=1;try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}}
     }else if(seen[key]!=null&&n>=seen[key]-1||n>r.s+2){st='já passou';cls='gone';}
     else{st=`${hm(r.s)}`;tm='ainda não está em linha';if(n<r.s+2)coming++;}
-    return `<div class="bus ${cls}">${busSVG(r.line)}<div class="st">${st}</div><div class="tm">${tm}</div></div>`;
-  }).join('');
+    return {g:cls==='gone',k:L?L.m:r.s,h:`<div class="bus ${cls}">${busSVG(r.line)}<div class="st">${st}</div><div class="tm">${tm}</div></div>`};
+  }).sort((a,b)=>a.g-b.g||a.k-b.k).map(x=>x.h).join('');
   document.getElementById('buses').innerHTML=html||'<p>Nenhum autocarro desta paragem serve este barco.</p>';
   const left=target-n, day=new Date().getDay();
   let v;
