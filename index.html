@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Catch the boat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#0f3d5c,#081f30);--ink:#fff;--soft:#b9d3e6;--yel:#ffd100;--red:#ff6b5b;--ok:#7fe3a1}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 "Atkinson Hyperlegible",system-ui,sans-serif;min-height:100vh}
+header{padding:18px 16px 8px;max-width:760px;margin:auto}
+h1{margin:0;font-size:34px;line-height:1.05}
+#verdict{font-size:22px;font-weight:700;margin:10px 0 4px}
+#sub{color:var(--soft);font-size:15px}
+#ferries{scrollbar-width:none;display:flex;gap:8px;overflow-x:auto;padding:12px 16px;max-width:760px;margin:auto}
+#ferries button{flex:none;font:inherit;font-weight:700;border:2px solid var(--soft);background:transparent;color:var(--ink);border-radius:22px;padding:8px 14px;min-height:44px}
+#ferries button.on{background:var(--yel);border-color:var(--yel);color:#1b1b1b}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;padding:8px 16px 40px;max-width:760px;margin:auto}
+.bus{text-align:center;transition:opacity .6s}
+.bus svg{width:100%;height:auto;display:block}
+.bus.gone{opacity:.22}
+.bus.near svg{animation:hop 1s ease-in-out infinite}
+@keyframes hop{50%{transform:translateY(-4px)}}
+@media(prefers-reduced-motion:reduce){.bus.near svg{animation:none}}
+.st{font-weight:700;font-size:18px;margin-top:2px}
+.tm{color:var(--soft);font-size:14px}
+.live{color:var(--ok)}.late{color:var(--red)}
+footer{color:var(--soft);font-size:13px;text-align:center;padding:0 16px 24px}
+</style>
+</head>
+<body>
+<header>
+<h1>Catch the boat</h1>
+<div id="verdict">A carregar…</div>
+<div id="sub">A minha paragem → Cais do Seixalinho</div>
+</header>
+<nav id="ferries"></nav>
+<main id="buses"></main>
+<footer id="foot">Live data: TML / navegante (GO Hub). Weekday timetable.</footer>
+<script>
+{
+const STOP='100129';
+const API='https://go.tmlmobilidade.pt/hub/api/v1/0XJC9/eta/by-stop/'+STOP;
+// weekday minutes-after-midnight at this stop (timetable 21 Dec 2026)
+const SCHED={"4203":[342,402,432,462,492,522,552,612,702,792,882,942,972,1002,1032,1062,1092,1122,1152,1212,1272,1332],"4204":[407,437,467,492,612,792,947,1067,1127,1212],"4205":[497,527,557,797,1067],"4206":[400,430,460,490],"4207":[343,403,433,463,493,523,553,613,703,793,883,943,973,1003,1033,1063,1093,1123,1153,1213,1273,1333],"4208":[464,794],"4501":[349,397,439,469,492,529,559,619,709,799,889,949,979,1002,1039,1069,1099,1129,1159,1219,1279,1339],"4504":[349,409,439,469,499,529,559,619,709,799,859,889,949,979,1009,1039,1069,1099,1129,1159,1189,1219,1279,1339]};
+const FERRIES=[360,420,450,480,510,540,570,630,720,810,900,960,990,1020,1050,1080,1110,1140,1170,1230,1290,1350];
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const nowMin=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()+d.getSeconds()/60};
+let target=null, live=[], seen={}, lastOk=null, buzzed={};
+try{const t=+localStorage.getItem('ctb-ferry');if(t)target=t}catch(e){}
+function pickDefault(){const n=nowMin();return FERRIES.find(f=>f-10>n)??FERRIES[0]}
+if(!target||target<nowMin()-30)target=pickDefault();
+
+function busSVG(line,dim){
+  return `<svg viewBox="0 0 200 120" aria-label="Autocarro ${line}">
+  <rect x="8" y="14" width="184" height="80" rx="14" fill="#ffd100" stroke="#1b1b1b" stroke-width="4"/>
+  <rect x="8" y="70" width="184" height="12" fill="#1b1b1b" opacity=".85"/>
+  <rect x="22" y="24" width="64" height="20" rx="4" fill="#1b1b1b"/>
+  <text x="54" y="39" text-anchor="middle" font-family="monospace" font-weight="700" font-size="16" fill="#ffb000">${line}</text>
+  ${[96,124,152].map(x=>`<rect x="${x}" y="24" width="24" height="30" rx="4" fill="#9fd3f5" stroke="#1b1b1b" stroke-width="3"/>`).join('')}
+  <rect x="22" y="48" width="26" height="34" rx="3" fill="#9fd3f5" stroke="#1b1b1b" stroke-width="3"/>
+  <rect x="180" y="40" width="10" height="16" rx="3" fill="#fff6c0"/>
+  ${[50,150].map(x=>`<circle cx="${x}" cy="96" r="15" fill="#2a2a2a" stroke="#1b1b1b" stroke-width="4"/><circle cx="${x}" cy="96" r="6" fill="#bbb"/>`).join('')}
+  </svg>`;
+}
+function rows(){
+  // one bus per line: the scheduled run that serves the chosen ferry
+  const out=[];
+  for(const [line,ts] of Object.entries(SCHED)){
+    const s=ts.filter(t=>t>=target-22&&t<=target-8).pop();
+    if(s!=null) out.push({line,s});
+  }
+  return out.sort((a,b)=>a.s-b.s);
+}
+function liveFor(line,s){
+  const today=new Date();today.setHours(0,0,0,0);
+  let best=null;
+  for(const e of live){
+    const m=e.trip_id.match(/\](\d{4})_/); if(!m||m[1]!==line) continue;
+    const em=(e.eta_at-today.getTime())/60000;
+    if(Math.abs(em-s)<=15&&(!best||Math.abs(em-s)<Math.abs(best.m-s))) best={m:em,v:e.vehicle_id};
+  }
+  return best;
+}
+function render(){
+  const n=nowMin(), rs=rows();
+  document.getElementById('ferries').innerHTML=FERRIES.filter(f=>f>n-5).slice(0,8).map(f=>`<button class="${f===target?'on':''}" data-f="${f}">⛴ ${hm(f)}</button>`).join('');
+  let coming=0,livec=0;
+  const html=rs.map(r=>{
+    const key=target+'-'+r.line, L=liveFor(r.line,r.s);
+    let cls='',st,tm=`horário ${hm(r.s)}`;
+    if(L){seen[key]=L.m;const d=L.m-n;
+      if(d<=1){st='a chegar!';cls='near';}else{st=`em ${Math.round(d)} min`;}
+      st=`<span class="live">● ${st}</span>`;tm+=` · ao vivo ${hm(Math.round(L.m))}`;coming++;livec++;
+      if(d<=2&&!buzzed[key]){buzzed[key]=1;try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}}
+    }else if(seen[key]!=null&&n>=seen[key]-1||n>r.s+2){st='já passou';cls='gone';}
+    else{st=`${hm(r.s)}`;tm='ainda não está em linha';if(n<r.s+2)coming++;}
+    return `<div class="bus ${cls}">${busSVG(r.line)}<div class="st">${st}</div><div class="tm">${tm}</div></div>`;
+  }).join('');
+  document.getElementById('buses').innerHTML=html||'<p>Nenhum autocarro desta paragem serve este barco.</p>';
+  const left=target-n, day=new Date().getDay();
+  let v;
+  if(day===0||day===6) v='Fim de semana: horário de dias úteis, pode não bater certo.';
+  else if(left<3) v='Este barco já era. Escolhe o próximo ⛴';
+  else if(coming>=3) v=livec?`✅ ${livec} ao vivo, ${coming} no total. Tranquila.`:`✅ ${coming} autocarros previstos. Tranquila.`;
+  else if(coming>0) v=`⚠️ Só ${coming} ${coming>1?'autocarros':'autocarro'}. Despacha-te!`;
+  else v='🚨 Já não há autocarro para este barco.';
+  document.getElementById('verdict').textContent=v;
+  document.getElementById('sub').textContent=`Barco das ${hm(target)} · faltam ${Math.max(0,Math.floor(left))} min · a minha paragem`;
+  document.getElementById('foot').textContent=(lastOk?`Atualizado ${new Date(lastOk).toLocaleTimeString('pt-PT')}`:'Sem ligação ao feed ainda')+' · dados ao vivo TML/navegante · horário de dias úteis';
+}
+async function poll(){
+  try{const r=await fetch(API,{cache:'no-store'});const j=await r.json();live=Array.isArray(j.data)?j.data:[];lastOk=Date.now();}
+  catch(e){}
+  render();
+}
+document.getElementById('ferries').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;target=+b.dataset.f;try{localStorage.setItem('ctb-ferry',target)}catch(e){}render();
+});
+poll();setInterval(poll,15000);setInterval(render,5000);
+}
+</script>
+</body>
+</html>
