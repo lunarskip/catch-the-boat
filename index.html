@@ -104,7 +104,7 @@ function render(){
   if(off) v=`Amanhã de manhã: ${coming} autocarros previstos para o barco das ${hm(target)}. Volta cá às 7h30. 😴`;
   else if(day===0||day===6) v='Fim de semana: horário de dias úteis, pode não bater certo.';
   else if(left<3) v=target===480?'O das 8h já era. Vai o das 8h30 ⛴':'Hoje já não dá. 🫠';
-  else if(coming>=3) v=livec?`✅ ${livec} ao vivo, ${coming} no total. Tranquila.`:`✅ ${coming} autocarros previstos. Tranquila.`;
+  else if(coming>=3) v=livec?(livec===coming?`✅ ${coming} autocarros a caminho, ao vivo. Tranquila.`:`✅ ${livec} ao vivo + ${coming-livec} previstos. Tranquila.`):`✅ ${coming} autocarros previstos. Tranquila.`;
   else if(coming>0) v=`⚠️ Só ${coming} ${coming>1?'autocarros':'autocarro'}. Despacha-te!`;
   else v='🚨 Já não há autocarro para este barco.';
   document.getElementById('verdict').textContent=v;
